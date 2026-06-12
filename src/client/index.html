@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PDV PayGo TEF - Gertec PPC 930</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="panel">
+        <div class="header">
+          <div>
+            <p class="eyebrow">PayGo TEF presencial</p>
+            <h1>Pagamento no PinPad</h1>
+          </div>
+          <span class="device">Gertec PPC 930</span>
+        </div>
+
+        <form id="payment-form" class="form">
+          <label>
+            ID da venda
+            <input id="saleId" value="VENDA-1001" required />
+          </label>
+
+          <label>
+            Valor
+            <input id="amount" value="129,90" inputmode="decimal" required />
+          </label>
+
+          <div class="grid">
+            <label>
+              Forma
+              <select id="method">
+                <option value="DEBITO">Debito</option>
+                <option value="CREDITO">Credito</option>
+                <option value="PIX_TEF">Pix TEF</option>
+              </select>
+            </label>
+
+            <label>
+              Parcelas
+              <input id="installments" type="number" value="1" min="1" max="12" />
+            </label>
+          </div>
+
+          <label>
+            Menu PayGo
+            <select id="paygo-menu-choice" required>
+              <option value="">Selecione</option>
+              <option value="DEMO">DEMO</option>
+              <option value="REDE">REDE</option>
+            </select>
+          </label>
+
+          <label>
+            Capturas adicionais
+            <textarea
+              id="capture-values"
+              rows="4"
+              placeholder="BARCODE=7890000000000&#10;CARDINF=4111111111111111&#10;0x1234=valor"
+            ></textarea>
+          </label>
+
+          <button id="submit" type="submit">Enviar ao PinPad</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="header">
+          <div>
+            <p class="eyebrow">Configuracao PayGo</p>
+            <h2>Instalacao do PDC</h2>
+          </div>
+          <span class="device">PGWebLib x64</span>
+        </div>
+
+        <form id="setup-form" class="form">
+          <label>
+            CNPJ
+            <input id="setup-cnpj" value="44932369000108" required />
+          </label>
+
+          <label>
+            Ponto de Captura
+            <input id="setup-pdc" value="111534" required />
+          </label>
+
+          <label>
+            Ambiente
+            <input id="setup-ambiente" value="pos-transac-sb.tpgweb.io:31735" required />
+          </label>
+
+          <label>
+            Senha tecnica
+            <input id="setup-senha" type="password" autocomplete="off" />
+          </label>
+
+          <label>
+            Porta do PinPad
+            <input id="setup-pinpad-port" value="05" inputmode="numeric" required />
+          </label>
+
+          <div class="actions">
+            <button id="install-pdc" type="submit">Instalar PDC</button>
+            <button id="admin-pdc" class="secondary" type="button">Administrativo</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel status-panel">
+        <h2>Status da transacao</h2>
+        <div id="status" class="status idle">Aguardando envio</div>
+        <div id="pending-actions" class="pending-actions hidden">
+          <button id="confirm-pending" type="button">Confirmar pendencia</button>
+          <button id="undo-pending" class="secondary" type="button">Desfazer pendencia</button>
+        </div>
+        <pre id="receipt" class="receipt"></pre>
+      </section>
+
+      <section class="panel full">
+        <h2>Eventos TEF</h2>
+        <ol id="events" class="events"></ol>
+      </section>
+    </main>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>
