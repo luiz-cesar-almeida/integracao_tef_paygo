@@ -1,9 +1,10 @@
-import { PayGoSetupRequest, PayGoSetupResult, StartPaymentRequest, TefEvent, TefSaleResult } from "../../shared/paymentTypes.js";
+import { PayGoSetupRequest, PayGoSetupResult, StartPaymentRequest, TefEvent, TefInteractionResponse, TefSaleResult } from "../../shared/paymentTypes.js";
 
 export interface PayGoRuntimeEvent {
   paymentId?: string;
   type: TefEvent["type"];
   message: string;
+  interaction?: TefEvent["interaction"];
 }
 
 export interface PayGoTefAdapter {
@@ -14,4 +15,5 @@ export interface PayGoTefAdapter {
   startSale(request: StartPaymentRequest, paymentId: string): Promise<TefSaleResult>;
   confirm(paymentId: string, paygoTransactionId: string): Promise<void>;
   undo(paymentId: string, paygoTransactionId: string): Promise<void>;
+  submitInteractionResponse?(response: TefInteractionResponse): Promise<void>;
 }

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 //import { MockPayGoTefAdapter } from "./adapters/MockPayGoTefAdapter.js";
 import { PaymentRepository } from "./repositories/PaymentRepository.js";
 import { PayGoTefService } from "./services/PayGoTefService.js";
-import { PayGoSetupRequest, StartPaymentRequest, TefEvent } from "../shared/paymentTypes.js";
+import { PayGoSetupRequest, StartPaymentRequest, TefEvent, TefInteractionResponse } from "../shared/paymentTypes.js";
 import { RealPayGoTefAdapter } from "./adapters/RealPayGoTefAdapter.js";
 
 const port = Number(process.env.PORT || 5177);
@@ -32,6 +32,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson<StartPaymentRequest>(req);
       const payment = await tefService.startPayment(body);
       return sendJson(res, 201, payment);
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/interactions/respond") {
+      const body = await readJson<TefInteractionResponse>(req);
+      await tefService.submitInteractionResponse(body);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === "POST" && url.pathname === "/api/paygo/install") {
@@ -71,7 +77,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/events") {
-      return sendJson(res, 200, eventHistory);
+      return sendJson(res, 200, getLastOperationEvents());
     }
 
     if (req.method === "GET" && url.pathname === "/api/events/stream") {
@@ -121,8 +127,23 @@ function validateSetup(request: PayGoSetupRequest): void {
   }
 }
 
+function getLastOperationEvents(): TefEvent[] {
+  const lastEvent = eventHistory.at(-1);
+  if (!lastEvent) {
+    return [];
+  }
+
+  return eventHistory.filter((event) => event.paymentId === lastEvent.paymentId);
+}
+
 async function serveStatic(pathname: string, res: http.ServerResponse): Promise<void> {
-  const filePath = pathname === "/" ? join(publicDir, "index.html") : join(publicDir, pathname);
+  const pageMap: Record<string, string> = {
+    "/": "index.html",
+    "/venda": "index.html",
+    "/configuracao": "configuracao.html",
+    "/transacoes": "transacoes.html"
+  };
+  const filePath = pageMap[pathname] ? join(publicDir, pageMap[pathname]) : join(publicDir, pathname);
   const ext = extname(filePath);
   const contentTypes: Record<string, string> = {
     ".html": "text/html; charset=utf-8",

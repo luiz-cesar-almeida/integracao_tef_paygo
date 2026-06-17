@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { PayGoTefAdapter } from "../adapters/PayGoTefAdapter.js";
 import { PaymentRepository } from "../repositories/PaymentRepository.js";
 import { AsyncLock } from "./AsyncLock.js";
-import { PaymentRecord, StartPaymentRequest, TefEvent } from "../../shared/paymentTypes.js";
+import { PaymentRecord, StartPaymentRequest, TefEvent, TefInteractionResponse } from "../../shared/paymentTypes.js";
 
 export class PayGoTefService {
   private pinpadLock = new AsyncLock();
@@ -14,7 +14,7 @@ export class PayGoTefService {
   ) {
     this.adapter.onEvent?.((event) => {
       if (!event.paymentId) return;
-      this.emit(event.paymentId, event.type, event.message);
+      this.emit(event.paymentId, event.type, event.message, event.interaction);
     });
   }
 
@@ -139,13 +139,17 @@ export class PayGoTefService {
       throw new Error("Informe um valor em centavos maior que zero");
     }
 
-    if (request.method === "CREDITO" && request.installments < 1) {
+    if (request.method === "CREDITO" && request.installments && request.installments < 1) {
       throw new Error("Credito exige ao menos uma parcela");
     }
+  }
 
-    if (!request.paygoMenuChoice?.trim()) {
-      throw new Error("Selecione a opcao do menu PayGo para esta venda");
+  async submitInteractionResponse(response: TefInteractionResponse): Promise<void> {
+    if (!this.adapter.submitInteractionResponse) {
+      throw new Error("Adapter PayGo nao suporta respostas interativas");
     }
+
+    await this.adapter.submitInteractionResponse(response);
   }
 
   private async persistSale(payment: PaymentRecord): Promise<void> {
@@ -171,12 +175,13 @@ export class PayGoTefService {
     return payment;
   }
 
-  private emit(paymentId: string, type: TefEvent["type"], message: string): void {
+  private emit(paymentId: string, type: TefEvent["type"], message: string, interaction?: TefEvent["interaction"]): void {
     this.events.emit("tef-event", {
       paymentId,
       type,
       message,
-      at: new Date().toISOString()
+      at: new Date().toISOString(),
+      interaction
     } satisfies TefEvent);
   }
 }

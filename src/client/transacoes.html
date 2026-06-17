@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Transacoes PayGo TEF</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PayGo TEF presencial</p>
+          <h1>Transacoes</h1>
+        </div>
+        <nav class="nav" aria-label="Navegacao principal">
+          <a href="/">Venda</a>
+          <a href="/configuracao">Configuracao</a>
+          <a class="active" href="/transacoes">Transacoes</a>
+        </nav>
+      </header>
+
+      <section class="panel full">
+        <div class="header">
+          <div>
+            <p class="eyebrow">Sessao atual</p>
+            <h2>Historico de transacoes</h2>
+          </div>
+          <button id="refresh-transactions" class="secondary compact" type="button">Atualizar</button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="transactions-table">
+            <thead>
+              <tr>
+                <th>Venda</th>
+                <th>Valor</th>
+                <th>Status</th>
+                <th>NSU</th>
+                <th>Autorizacao</th>
+                <th>Bandeira</th>
+                <th>Atualizada em</th>
+              </tr>
+            </thead>
+            <tbody id="transactions-body">
+              <tr>
+                <td colspan="7">Carregando transacoes...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

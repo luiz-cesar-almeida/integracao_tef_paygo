@@ -10,7 +10,7 @@ export class PaymentRepository {
       saleId: request.saleId,
       amountInCents: request.amountInCents,
       method: request.method,
-      installments: request.installments,
+      installments: request.installments || 1,
       paygoMenuChoice: request.paygoMenuChoice,
       captureValues: request.captureValues,
       status: "CRIADA",

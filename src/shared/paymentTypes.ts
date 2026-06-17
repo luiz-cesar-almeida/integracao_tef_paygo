@@ -16,6 +16,8 @@ export type PaymentStatus =
 export type TefEventType =
   | "INFO"
   | "PINPAD"
+  | "INPUT"
+  | "QRCODE"
   | "APPROVED"
   | "DENIED"
   | "ERROR"
@@ -25,8 +27,8 @@ export type TefEventType =
 export interface StartPaymentRequest {
   saleId: string;
   amountInCents: number;
-  method: PaymentMethod;
-  installments: number;
+  method?: PaymentMethod;
+  installments?: number;
   paygoMenuChoice?: string;
   captureValues?: Record<string, string>;
   operatorId?: string;
@@ -47,14 +49,15 @@ export interface PayGoSetupResult {
   message: string;
   function?: string;
   ret?: number;
+  details?: string;
 }
 
 export interface PaymentRecord {
   id: string;
   saleId: string;
   amountInCents: number;
-  method: PaymentMethod;
-  installments: number;
+  method?: PaymentMethod;
+  installments?: number;
   paygoMenuChoice?: string;
   captureValues?: Record<string, string>;
   status: PaymentStatus;
@@ -111,4 +114,30 @@ export interface TefEvent {
   type: TefEventType;
   message: string;
   at: string;
+  interaction?: TefInteractionRequest;
+}
+
+export interface TefInteractionOption {
+  label: string;
+  value: string;
+}
+
+export interface TefInteractionRequest {
+  id: string;
+  kind: "menu" | "input";
+  title: string;
+  prompt: string;
+  identifier?: string;
+  alias?: string;
+  options?: TefInteractionOption[];
+  inputType?: "text" | "password" | "number";
+  minLength?: number;
+  maxLength?: number;
+  required?: boolean;
+  initialValue?: string;
+}
+
+export interface TefInteractionResponse {
+  interactionId: string;
+  value: string;
 }

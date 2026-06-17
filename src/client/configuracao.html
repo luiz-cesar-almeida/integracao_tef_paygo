@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Configuracao PayGo TEF - Gertec PPC 930</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Configuracao PayGo</p>
+          <h1>Configuracao do PinPad</h1>
+        </div>
+        <nav class="nav" aria-label="Navegacao principal">
+          <a href="/">Venda</a>
+          <a class="active" href="/configuracao">Configuracao</a>
+          <a href="/transacoes">Transacoes</a>
+        </nav>
+      </header>
+
+      <section class="panel setup-panel">
+        <div class="header">
+          <div>
+            <p class="eyebrow">Instalacao</p>
+            <h2>Ponto de Captura</h2>
+          </div>
+          <span class="device">PGWebLib x64</span>
+        </div>
+
+        <form id="setup-form" class="form">
+          <label>
+            CNPJ
+            <input id="setup-cnpj" value="44932369000108" required />
+          </label>
+
+          <label>
+            Ponto de Captura
+            <input id="setup-pdc" value="111534" required />
+          </label>
+
+          <label>
+            Ambiente
+            <input id="setup-ambiente" value="pos-transac-sb.tpgweb.io:31735" required />
+          </label>
+
+          <label>
+            Senha tecnica
+            <input id="setup-senha" type="password" autocomplete="off" />
+          </label>
+
+          <label>
+            Porta do PinPad
+            <input id="setup-pinpad-port" value="05" inputmode="numeric" required />
+          </label>
+
+          <div class="actions">
+            <button id="admin-pdc" class="secondary" type="button">Administrativo</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel status-panel">
+        <h2>Status da configuracao</h2>
+        <div id="status" class="status idle">Aguardando operacao</div>
+        <pre id="receipt" class="receipt"></pre>
+      </section>
+
+      <section class="panel full">
+        <h2>Eventos TEF</h2>
+        <ol id="events" class="events"></ol>
+      </section>
+    </main>
+
+    <dialog id="interaction-modal" class="modal">
+      <form id="interaction-form" class="modal-content" method="dialog">
+        <div>
+          <p id="interaction-kicker" class="eyebrow">PayGo solicitou</p>
+          <h2 id="interaction-title">Parametro da operacao</h2>
+        </div>
+        <p id="interaction-prompt" class="modal-prompt"></p>
+        <div id="interaction-field"></div>
+        <menu class="modal-actions">
+          <button id="interaction-cancel" class="secondary" type="button">Cancelar</button>
+          <button id="interaction-submit" type="submit">Continuar</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

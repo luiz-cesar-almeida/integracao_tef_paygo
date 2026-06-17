@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { PayGoRuntimeEvent, PayGoTefAdapter } from "./PayGoTefAdapter.js";
-import { PayGoSetupRequest, PayGoSetupResult, StartPaymentRequest, TefEvent, TefSaleResult } from "../../shared/paymentTypes.js";
+import { PayGoSetupRequest, PayGoSetupResult, StartPaymentRequest, TefEvent, TefInteractionResponse, TefSaleResult } from "../../shared/paymentTypes.js";
 import { existsSync } from "node:fs";
 import { ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { dirname, sep, resolve } from "node:path";
@@ -39,6 +39,7 @@ interface HostResponse<T> {
   event?: {
     type?: TefEvent["type"];
     message?: string;
+    interaction?: TefEvent["interaction"];
   };
 }
 
@@ -127,7 +128,7 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
         status: "PENDENTE_CONFIRMACAO",
         nsu: result.data?.reqNum || result.data?.extRef || paymentId,
         authorizationCode: result.data?.authCode || "",
-        brand: result.data?.brand || request.method,
+        brand: result.data?.brand || request.method || "TEF",
         acquirer: result.data?.acquirer || "PayGo",
         paygoTransactionId: `PGWEB:${confirmationToken}`,
         customerReceipt: result.data?.customerReceipt || "",
@@ -154,7 +155,7 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
       approved: true,
       nsu: result.data?.reqNum || result.data?.extRef || paymentId,
       authorizationCode: result.data?.authCode || "",
-      brand: result.data?.brand || request.method,
+      brand: result.data?.brand || request.method || "TEF",
       acquirer: result.data?.acquirer || "PayGo",
       paygoTransactionId: `PGWEB:${confirmationToken}`,
       customerReceipt: result.data?.customerReceipt || "",
@@ -169,6 +170,16 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
 
   async undo(paymentId: string, paygoTransactionId: string): Promise<void> {
     await this.confirmation("undo", paymentId, paygoTransactionId);
+  }
+
+  async submitInteractionResponse(response: TefInteractionResponse): Promise<void> {
+    await this.ensureHost();
+
+    if (!this.host || !this.host.stdin.writable) {
+      throw new Error("PayGo host indisponivel para responder solicitacao");
+    }
+
+    this.host.stdin.write(`${JSON.stringify({ action: "interaction-response", ...response })}\n`, "utf8");
   }
 
   private async confirmation(action: "confirm" | "undo", paymentId: string, paygoTransactionId: string): Promise<void> {
@@ -191,15 +202,18 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
   }
 
   private async runSetup(action: "install" | "admin", request: PayGoSetupRequest): Promise<PayGoSetupResult> {
-    const result = await this.runBridge<PayGoSetupResult>({
-      action,
-      cpfCnpj: request.cpfCnpj,
-      pontoDeCaptura: request.pontoDeCaptura,
-      ambiente: request.ambiente,
-      senhaTecnica: request.senhaTecnica || "",
-      usePinpad: request.usePinpad === false ? "0" : "1",
-      pinpadPort: request.pinpadPort || ""
-    });
+    const result = await this.runBridge<PayGoSetupResult>(
+      {
+        action,
+        cpfCnpj: request.cpfCnpj,
+        pontoDeCaptura: request.pontoDeCaptura,
+        ambiente: request.ambiente,
+        senhaTecnica: request.senhaTecnica || "",
+        usePinpad: request.usePinpad === false ? "0" : "1",
+        pinpadPort: request.pinpadPort || ""
+      },
+      { paymentId: `paygo-${action}` }
+    );
 
     if (!result.ok) {
       return {
@@ -393,7 +407,8 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
       this.events.emit("paygo-event", {
         paymentId: pending.paymentId,
         type: response.event.type || "PINPAD",
-        message: response.event.message || ""
+        message: response.event.message || "",
+        interaction: response.event.interaction
       } satisfies PayGoRuntimeEvent);
       return;
     }
@@ -438,6 +453,16 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
   }
 
   private formatBridgeMessage(result: BridgeSaleResponse): string {
+    if (result.ret === -2491) {
+      return [
+        result.message || "Operacao cancelada na PayGo",
+        formatPayGoReturnCode(result.ret),
+        result.function ? `funcao=${result.function}` : ""
+      ]
+        .filter(Boolean)
+        .join(" ");
+    }
+
     if (result.ret === -2582) {
       return [
         "QUEDA DE CONEXAO com o host PayGo.",

@@ -4,74 +4,141 @@ const submit = document.querySelector("#submit");
 const adminPdc = document.querySelector("#admin-pdc");
 const statusBox = document.querySelector("#status");
 const receipt = document.querySelector("#receipt");
+const customerReceipt = document.querySelector("#customer-receipt");
+const merchantReceipt = document.querySelector("#merchant-receipt");
+const customerReceiptTab = document.querySelector("#customer-receipt-tab");
+const merchantReceiptTab = document.querySelector("#merchant-receipt-tab");
 const eventsList = document.querySelector("#events");
 const pendingActions = document.querySelector("#pending-actions");
 const confirmPending = document.querySelector("#confirm-pending");
 const undoPending = document.querySelector("#undo-pending");
+const interactionModal = document.querySelector("#interaction-modal");
+const interactionForm = document.querySelector("#interaction-form");
+const interactionTitle = document.querySelector("#interaction-title");
+const interactionPrompt = document.querySelector("#interaction-prompt");
+const interactionField = document.querySelector("#interaction-field");
+const interactionSubmit = document.querySelector("#interaction-submit");
+const interactionCancel = document.querySelector("#interaction-cancel");
+const transactionsBody = document.querySelector("#transactions-body");
+const refreshTransactions = document.querySelector("#refresh-transactions");
 
 let lastEventCount = 0;
 let currentPayment = null;
+let currentEventPaymentId = null;
+let activeInteraction = null;
 
 connectEventStream();
-loadEvents();
-loadPendingPayment();
+if (eventsList) {
+  loadEvents();
+}
+if (form) {
+  loadPendingPayment();
+}
+if (transactionsBody) {
+  loadTransactions();
+}
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  submit.disabled = true;
-  receipt.textContent = "";
-  setStatus("processing", "Enviando para o PayGo TEF...");
+if (form) {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    clearReceipts();
+    setStatus("processing", "Enviando para o PayGo TEF...");
 
-  const payload = {
-    saleId: document.querySelector("#saleId").value.trim(),
-    amountInCents: parseAmount(document.querySelector("#amount").value),
-    method: document.querySelector("#method").value,
-    installments: Number(document.querySelector("#installments").value || 1),
-    paygoMenuChoice: document.querySelector("#paygo-menu-choice").value,
-    captureValues: parseCaptureValues(document.querySelector("#capture-values").value)
-  };
+    const payload = {
+      saleId: document.querySelector("#saleId").value.trim(),
+      amountInCents: parseAmount(document.querySelector("#amount").value)
+    };
 
-  try {
-    const response = await fetch("/api/payments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
+    try {
+      const response = await fetch("/api/payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
 
-    const payment = await response.json();
-    if (!response.ok) {
-      throw new Error(payment.error || "Erro ao iniciar pagamento");
+      const payment = await response.json();
+      if (!response.ok) {
+        throw new Error(payment.error || "Erro ao iniciar pagamento");
+      }
+
+      renderPayment(payment);
+    } catch (error) {
+      setStatus("error", error.message);
+    } finally {
+      submit.disabled = false;
+      if (!window.EventSource) {
+        await loadEvents();
+      }
+    }
+  });
+}
+
+if (setupForm) {
+  setupForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+  });
+}
+
+if (adminPdc) {
+  adminPdc.addEventListener("click", async () => {
+    await runSetup("/api/paygo/admin", "Abrindo operacao administrativa...");
+  });
+}
+
+if (confirmPending) {
+  confirmPending.addEventListener("click", async () => {
+    if (!currentPayment) return;
+    await resolvePending("confirm", "Confirmando pendencia no PayGo...");
+  });
+}
+
+if (undoPending) {
+  undoPending.addEventListener("click", async () => {
+    if (!currentPayment) return;
+    await resolvePending("undo", "Desfazendo pendencia no PayGo...");
+  });
+}
+
+if (interactionForm) {
+  interactionForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!activeInteraction) return;
+
+    const control = interactionForm.elements.namedItem("interaction-value");
+    const rawValue = control instanceof RadioNodeList ? control.value : control?.value || "";
+    const value = normalizeInteractionValue(activeInteraction, rawValue);
+    if (activeInteraction.required && !String(value).trim()) {
+      control?.focus?.();
+      return;
     }
 
-    renderPayment(payment);
-  } catch (error) {
-    setStatus("error", error.message);
-  } finally {
-    submit.disabled = false;
-    if (!window.EventSource) {
-      await loadEvents();
-    }
-  }
-});
+    await submitInteractionValue(value);
+  });
 
-setupForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  await runSetup("/api/paygo/install", "Instalando ponto de captura...");
-});
+  interactionForm.addEventListener("cancel", (event) => {
+    event.preventDefault();
+  });
+}
 
-adminPdc.addEventListener("click", async () => {
-  await runSetup("/api/paygo/admin", "Abrindo operacao administrativa...");
-});
+if (interactionCancel) {
+  interactionCancel.addEventListener("click", async () => {
+    if (!activeInteraction) return;
+    await submitInteractionValue("__CANCEL__");
+  });
+}
 
-confirmPending.addEventListener("click", async () => {
-  if (!currentPayment) return;
-  await resolvePending("confirm", "Confirmando pendencia no PayGo...");
-});
+if (refreshTransactions) {
+  refreshTransactions.addEventListener("click", loadTransactions);
+}
 
-undoPending.addEventListener("click", async () => {
-  if (!currentPayment) return;
-  await resolvePending("undo", "Desfazendo pendencia no PayGo...");
-});
+if (customerReceiptTab) {
+  customerReceiptTab.addEventListener("click", () => showReceiptTab("customer"));
+}
+
+if (merchantReceiptTab) {
+  merchantReceiptTab.addEventListener("click", () => showReceiptTab("merchant"));
+}
 
 if (!window.EventSource) {
   setInterval(loadEvents, 1000);
@@ -80,27 +147,6 @@ if (!window.EventSource) {
 function parseAmount(value) {
   const normalized = value.replace(/\./g, "").replace(",", ".");
   return Math.round(Number(normalized) * 100);
-}
-
-function parseCaptureValues(value) {
-  return value
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#"))
-    .reduce((values, line) => {
-      const separator = line.indexOf("=");
-      if (separator <= 0) {
-        throw new Error(`Captura adicional invalida: ${line}`);
-      }
-
-      const key = line.slice(0, separator).trim();
-      const fieldValue = line.slice(separator + 1).trim();
-      if (key) {
-        values[key] = fieldValue;
-      }
-
-      return values;
-    }, {});
 }
 
 function renderPayment(payment) {
@@ -122,8 +168,8 @@ function renderPayment(payment) {
     setStatus("processing", payment.status);
   }
 
-  pendingActions.classList.toggle("hidden", !pending);
-  receipt.textContent = payment.customerReceipt || "";
+  pendingActions?.classList.toggle("hidden", !pending);
+  setReceipts(payment.customerReceipt || "", payment.merchantReceipt || "");
 }
 
 function setStatus(kind, text) {
@@ -134,7 +180,7 @@ function setStatus(kind, text) {
 async function runSetup(url, waitingMessage) {
   const buttons = setupForm.querySelectorAll("button");
   buttons.forEach((button) => (button.disabled = true));
-  receipt.textContent = "";
+  clearReceipts();
   setStatus("processing", waitingMessage);
 
   const payload = {
@@ -159,11 +205,67 @@ async function runSetup(url, waitingMessage) {
     }
 
     setStatus("success", result.message || "Operacao PayGo concluida");
+    showOperationResult(result);
   } catch (error) {
     setStatus("error", error.message);
+    showOperationResult({ ok: false, status: "error", message: error.message });
   } finally {
     buttons.forEach((button) => (button.disabled = false));
   }
+}
+
+function showOperationResult(result) {
+  if (!receipt) {
+    return;
+  }
+
+  receipt.textContent = [
+    result.message || "Operacao PayGo concluida",
+    result.status ? `Status: ${result.status}` : "",
+    result.ret !== undefined ? `Retorno: ${result.ret}` : "",
+    result.function ? `Funcao: ${result.function}` : "",
+    result.details || ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function clearReceipts() {
+  if (receipt) {
+    receipt.textContent = "";
+  }
+
+  setReceipts("", "");
+}
+
+function setReceipts(customerText, merchantText) {
+  if (customerReceipt) {
+    customerReceipt.textContent = customerText;
+  }
+
+  if (merchantReceipt) {
+    merchantReceipt.textContent = merchantText;
+  }
+
+  if (merchantReceiptTab) {
+    merchantReceiptTab.disabled = !merchantText;
+  }
+
+  showReceiptTab("customer");
+}
+
+function showReceiptTab(target) {
+  if (!customerReceipt || !merchantReceipt || !customerReceiptTab || !merchantReceiptTab) {
+    return;
+  }
+
+  const showMerchant = target === "merchant";
+  customerReceipt.classList.toggle("hidden", showMerchant);
+  merchantReceipt.classList.toggle("hidden", !showMerchant);
+  customerReceiptTab.classList.toggle("active", !showMerchant);
+  merchantReceiptTab.classList.toggle("active", showMerchant);
+  customerReceiptTab.setAttribute("aria-selected", String(!showMerchant));
+  merchantReceiptTab.setAttribute("aria-selected", String(showMerchant));
 }
 
 async function resolvePending(action, waitingMessage) {
@@ -201,15 +303,79 @@ async function loadPendingPayment() {
   }
 }
 
+async function loadTransactions() {
+  if (!transactionsBody) {
+    return;
+  }
+
+  transactionsBody.innerHTML = `<tr><td colspan="7">Carregando transacoes...</td></tr>`;
+
+  try {
+    const response = await fetch("/api/payments");
+    const payments = await response.json();
+    if (!response.ok) {
+      throw new Error(payments.error || "Falha ao carregar transacoes");
+    }
+
+    renderTransactions(payments);
+  } catch (error) {
+    transactionsBody.innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
+  }
+}
+
+function renderTransactions(payments) {
+  if (payments.length === 0) {
+    transactionsBody.innerHTML = `<tr><td colspan="7">Nenhuma transacao registrada nesta sessao.</td></tr>`;
+    return;
+  }
+
+  transactionsBody.innerHTML = payments
+    .map((payment) => `
+      <tr>
+        <td>
+          <strong>${escapeHtml(payment.saleId)}</strong>
+          <span>${escapeHtml(payment.id)}</span>
+        </td>
+        <td>${formatCurrency(payment.amountInCents)}</td>
+        <td><span class="status-pill ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span></td>
+        <td>${escapeHtml(payment.nsu || "-")}</td>
+        <td>${escapeHtml(payment.authorizationCode || "-")}</td>
+        <td>${escapeHtml(payment.brand || payment.method || "-")}</td>
+        <td>${formatDateTime(payment.updatedAt)}</td>
+      </tr>
+    `)
+    .join("");
+}
+
+function formatCurrency(amountInCents) {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL"
+  }).format(Number(amountInCents || 0) / 100);
+}
+
+function formatDateTime(value) {
+  if (!value) return "-";
+  return new Date(value).toLocaleString("pt-BR");
+}
+
+function statusClass(status) {
+  if (status === "CONFIRMADA") return "ok";
+  if (status === "PENDENTE_CONFIRMACAO" || status === "ENVIADA_AO_TEF" || status === "AGUARDANDO_PINPAD") return "warn";
+  return "bad";
+}
+
 async function loadEvents() {
   const response = await fetch("/api/events");
   const events = await response.json();
 
-  if (events.length === lastEventCount) {
+  const latestPaymentId = events.at(-1)?.paymentId || null;
+  if (events.length === lastEventCount && latestPaymentId === currentEventPaymentId) {
     return;
   }
 
   lastEventCount = events.length;
+  currentEventPaymentId = latestPaymentId;
   renderEvents(events);
 }
 
@@ -221,12 +387,221 @@ function connectEventStream() {
   const source = new EventSource("/api/events/stream");
   source.onmessage = (message) => {
     const event = JSON.parse(message.data);
+    if (event.paymentId && event.paymentId !== currentEventPaymentId) {
+      currentEventPaymentId = event.paymentId;
+      lastEventCount = 0;
+      renderEvents([]);
+    }
+
     lastEventCount += 1;
+    if (event.interaction) {
+      showInteractionModal(event.interaction);
+    }
     prependEvent(event);
   };
 }
 
+function showInteractionModal(interaction) {
+  if (!interactionModal || !interactionField) {
+    return;
+  }
+
+  activeInteraction = normalizeInteraction(interaction);
+  interactionSubmit.disabled = false;
+  interactionCancel.disabled = false;
+  interactionTitle.textContent = activeInteraction.title || "Parametro da operacao";
+  interactionPrompt.textContent = activeInteraction.prompt || "";
+  interactionField.innerHTML = renderInteractionField(activeInteraction);
+
+  if (!interactionModal.open) {
+    interactionModal.showModal();
+  }
+
+  interactionField.querySelector("input, select")?.focus();
+}
+
+async function submitInteractionValue(value) {
+  const submittedInteractionId = activeInteraction?.id;
+  interactionSubmit.disabled = true;
+  interactionCancel.disabled = true;
+
+  try {
+    const response = await fetch("/api/interactions/respond", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        interactionId: activeInteraction.id,
+        value
+      })
+    });
+
+    const result = await response.json();
+    if (!response.ok || !result.ok) {
+      throw new Error(result.error || "Falha ao enviar resposta para a PayGo");
+    }
+
+    if (activeInteraction?.id === submittedInteractionId) {
+      interactionModal.close();
+      activeInteraction = null;
+    }
+    if (value === "__CANCEL__") {
+      setStatus("processing", "Cancelando operacao PayGo...");
+    }
+  } catch (error) {
+    setStatus("error", error.message);
+  } finally {
+    interactionSubmit.disabled = false;
+    interactionCancel.disabled = false;
+  }
+}
+
+function normalizeInteraction(interaction) {
+  if (interaction.kind === "input" && interaction.identifier === "0x29") {
+    return {
+      ...interaction,
+      kind: "menu",
+      options: [
+        { label: "Credito", value: "1" },
+        { label: "Debito", value: "2" }
+      ]
+    };
+  }
+
+  if (interaction.kind === "input" && interaction.identifier === "0x3B") {
+    return {
+      ...interaction,
+      kind: "menu",
+      options: [
+        { label: "A vista", value: "1" },
+        { label: "Parcelado pelo estabelecimento", value: "4" },
+        { label: "Parcelado pela administradora", value: "3" }
+      ]
+    };
+  }
+
+  if (interaction.kind === "input" && interaction.identifier === "0x3C") {
+    return {
+      ...interaction,
+      inputType: "number",
+      minLength: 1,
+      maxLength: 2,
+      initialValue: interaction.initialValue || "1"
+    };
+  }
+
+  if (interaction.kind === "input" && ["0x25", "0x60"].includes(interaction.identifier)) {
+    return {
+      ...interaction,
+      inputType: "number",
+      step: "0.01"
+    };
+  }
+
+  if (interaction.kind === "input" && interaction.identifier === "0x57") {
+    return {
+      ...interaction,
+      inputType: "date"
+    };
+  }
+
+  if (interaction.kind === "input" && interaction.identifier === "0x73") {
+    return {
+      ...interaction,
+      inputType: "time"
+    };
+  }
+
+  if (interaction.kind === "input" && ["0xF5", "0xF6"].includes(interaction.identifier)) {
+    return {
+      ...interaction,
+      inputType: "password"
+    };
+  }
+
+  return interaction;
+}
+
+function normalizeInteractionValue(interaction, rawValue) {
+  const value = String(rawValue || "").trim();
+
+  if (["0x25", "0x60"].includes(interaction.identifier)) {
+    return normalizeCurrencyToCents(value);
+  }
+
+  if (interaction.identifier === "0x57") {
+    const iso = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) return `${iso[3]}${iso[2]}${iso[1].slice(-2)}`;
+
+    const br = value.match(/^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/);
+    if (br) return `${br[1]}${br[2]}${br[3].slice(-2)}`;
+
+    const digits = value.replace(/\D/g, "");
+    if (digits.length === 8) return `${digits.slice(0, 4)}${digits.slice(-2)}`;
+    return digits;
+  }
+
+  if (interaction.identifier === "0x73") {
+    const time = value.match(/^(\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (time) return `${time[1]}${time[2]}${time[3] || "00"}`;
+    return value.replace(/\D/g, "");
+  }
+
+  return value;
+}
+
+function normalizeCurrencyToCents(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+
+  const compact = text.replace(/\s/g, "");
+  const normalized = compact.includes(",")
+    ? compact.replace(/\./g, "").replace(",", ".")
+    : compact;
+  const amount = Number(normalized);
+  if (Number.isFinite(amount)) {
+    return String(Math.round(amount * 100));
+  }
+
+  return text.replace(/\D/g, "");
+}
+
+function renderInteractionField(interaction) {
+  if (interaction.kind === "menu") {
+    const options = interaction.options || [];
+    return `<div class="choice-list">${options.map((option, index) => `
+      <label class="choice-option ${isCommunicationOption(option) ? "recommended" : ""}">
+        <input type="radio" name="interaction-value" value="${escapeHtml(option.value)}" ${index === 0 ? "checked" : ""} />
+        <span>${escapeHtml(option.label || option.value)}</span>
+      </label>
+    `).join("")}</div>`;
+  }
+
+  const type = interaction.inputType || "text";
+  const step = interaction.step ? ` step="${escapeHtml(interaction.step)}"` : "";
+  const minLength = interaction.minLength ? ` minlength="${interaction.minLength}"` : "";
+  const maxLength = interaction.maxLength ? ` maxlength="${interaction.maxLength}"` : "";
+  const required = interaction.required ? " required" : "";
+  const value = interaction.initialValue ? ` value="${escapeHtml(interaction.initialValue)}"` : "";
+  return `<label>
+    Valor
+    <input name="interaction-value" type="${escapeHtml(type)}"${step}${minLength}${maxLength}${required}${value} />
+  </label>`;
+}
+
+function isCommunicationOption(option) {
+  const text = `${option.label || ""} ${option.value || ""}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase();
+
+  return text.includes("COMUNIC") || text.includes("COMUNICACAO") || text.includes("COMUNICA");
+}
+
 function renderEvents(events) {
+  if (!eventsList) {
+    return;
+  }
+
   eventsList.innerHTML = events
     .slice()
     .reverse()
@@ -235,6 +610,10 @@ function renderEvents(events) {
 }
 
 function prependEvent(event) {
+  if (!eventsList) {
+    return;
+  }
+
   eventsList.insertAdjacentHTML("afterbegin", renderEvent(event));
   while (eventsList.children.length > 200) {
     eventsList.lastElementChild?.remove();

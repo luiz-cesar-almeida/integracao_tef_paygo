@@ -8,11 +8,23 @@
   </head>
   <body>
     <main class="app">
-      <section class="panel">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PayGo TEF presencial</p>
+          <h1>Pagamento no PinPad</h1>
+        </div>
+        <nav class="nav" aria-label="Navegacao principal">
+          <a class="active" href="/">Venda</a>
+          <a href="/configuracao">Configuracao</a>
+          <a href="/transacoes">Transacoes</a>
+        </nav>
+      </header>
+
+      <section class="panel sale-panel">
         <div class="header">
           <div>
-            <p class="eyebrow">PayGo TEF presencial</p>
-            <h1>Pagamento no PinPad</h1>
+            <p class="eyebrow">Venda</p>
+            <h2>Dados da transacao</h2>
           </div>
           <span class="device">Gertec PPC 930</span>
         </div>
@@ -28,83 +40,7 @@
             <input id="amount" value="129,90" inputmode="decimal" required />
           </label>
 
-          <div class="grid">
-            <label>
-              Forma
-              <select id="method">
-                <option value="DEBITO">Debito</option>
-                <option value="CREDITO">Credito</option>
-                <option value="PIX_TEF">Pix TEF</option>
-              </select>
-            </label>
-
-            <label>
-              Parcelas
-              <input id="installments" type="number" value="1" min="1" max="12" />
-            </label>
-          </div>
-
-          <label>
-            Menu PayGo
-            <select id="paygo-menu-choice" required>
-              <option value="">Selecione</option>
-              <option value="DEMO">DEMO</option>
-              <option value="REDE">REDE</option>
-            </select>
-          </label>
-
-          <label>
-            Capturas adicionais
-            <textarea
-              id="capture-values"
-              rows="4"
-              placeholder="BARCODE=7890000000000&#10;CARDINF=4111111111111111&#10;0x1234=valor"
-            ></textarea>
-          </label>
-
           <button id="submit" type="submit">Enviar ao PinPad</button>
-        </form>
-      </section>
-
-      <section class="panel">
-        <div class="header">
-          <div>
-            <p class="eyebrow">Configuracao PayGo</p>
-            <h2>Instalacao do PDC</h2>
-          </div>
-          <span class="device">PGWebLib x64</span>
-        </div>
-
-        <form id="setup-form" class="form">
-          <label>
-            CNPJ
-            <input id="setup-cnpj" value="44932369000108" required />
-          </label>
-
-          <label>
-            Ponto de Captura
-            <input id="setup-pdc" value="111534" required />
-          </label>
-
-          <label>
-            Ambiente
-            <input id="setup-ambiente" value="pos-transac-sb.tpgweb.io:31735" required />
-          </label>
-
-          <label>
-            Senha tecnica
-            <input id="setup-senha" type="password" autocomplete="off" />
-          </label>
-
-          <label>
-            Porta do PinPad
-            <input id="setup-pinpad-port" value="05" inputmode="numeric" required />
-          </label>
-
-          <div class="actions">
-            <button id="install-pdc" type="submit">Instalar PDC</button>
-            <button id="admin-pdc" class="secondary" type="button">Administrativo</button>
-          </div>
         </form>
       </section>
 
@@ -115,7 +51,16 @@
           <button id="confirm-pending" type="button">Confirmar pendencia</button>
           <button id="undo-pending" class="secondary" type="button">Desfazer pendencia</button>
         </div>
-        <pre id="receipt" class="receipt"></pre>
+        <div class="receipt-tabs" role="tablist" aria-label="Comprovantes">
+          <button id="customer-receipt-tab" class="receipt-tab active" type="button" role="tab" aria-selected="true" aria-controls="customer-receipt">
+            Cliente
+          </button>
+          <button id="merchant-receipt-tab" class="receipt-tab" type="button" role="tab" aria-selected="false" aria-controls="merchant-receipt">
+            Estabelecimento
+          </button>
+        </div>
+        <pre id="customer-receipt" class="receipt" role="tabpanel" aria-labelledby="customer-receipt-tab"></pre>
+        <pre id="merchant-receipt" class="receipt hidden" role="tabpanel" aria-labelledby="merchant-receipt-tab"></pre>
       </section>
 
       <section class="panel full">
@@ -123,6 +68,21 @@
         <ol id="events" class="events"></ol>
       </section>
     </main>
+
+    <dialog id="interaction-modal" class="modal">
+      <form id="interaction-form" class="modal-content" method="dialog">
+        <div>
+          <p id="interaction-kicker" class="eyebrow">PayGo solicitou</p>
+          <h2 id="interaction-title">Parametro da operacao</h2>
+        </div>
+        <p id="interaction-prompt" class="modal-prompt"></p>
+        <div id="interaction-field"></div>
+        <menu class="modal-actions">
+          <button id="interaction-cancel" class="secondary" type="button">Cancelar</button>
+          <button id="interaction-submit" type="submit">Continuar</button>
+        </menu>
+      </form>
+    </dialog>
 
     <script type="module" src="/main.js"></script>
   </body>
