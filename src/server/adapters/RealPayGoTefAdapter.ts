@@ -24,11 +24,13 @@ interface BridgeSaleResponse {
     acquirer?: string;
     customerReceipt?: string;
     merchantReceipt?: string;
+    cnfReq?: string;
     reqNum?: string;
     locRef?: string;
     extRef?: string;
     virtMerch?: string;
     authSyst?: string;
+    pendingDetails?: string;
   };
 }
 
@@ -130,8 +132,11 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
         authorizationCode: result.data?.authCode || "",
         brand: result.data?.brand || request.method || "TEF",
         acquirer: result.data?.acquirer || "PayGo",
+        paygoRequestNumber: result.data?.reqNum || "",
+        paygoLocalReference: result.data?.locRef || "",
+        paygoExternalReference: result.data?.extRef || "",
         paygoTransactionId: `PGWEB:${confirmationToken}`,
-        customerReceipt: result.data?.customerReceipt || "",
+        customerReceipt: result.data?.pendingDetails || result.data?.customerReceipt || "",
         merchantReceipt: result.data?.merchantReceipt || "",
         message: result.message || "Existe transacao pendente de confirmacao no PayGo"
       };
@@ -145,7 +150,9 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
       return {
         approved: false,
         status: this.mapDeniedStatus(result),
-        message: this.formatBridgeMessage(result)
+        message: this.formatBridgeMessage(result),
+        customerReceipt: result.data?.pendingDetails || result.data?.customerReceipt || "",
+        merchantReceipt: result.data?.merchantReceipt || ""
       };
     }
 
@@ -157,10 +164,14 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
       authorizationCode: result.data?.authCode || "",
       brand: result.data?.brand || request.method || "TEF",
       acquirer: result.data?.acquirer || "PayGo",
+      paygoRequestNumber: result.data?.reqNum || "",
+      paygoLocalReference: result.data?.locRef || "",
+      paygoExternalReference: result.data?.extRef || "",
       paygoTransactionId: `PGWEB:${confirmationToken}`,
       customerReceipt: result.data?.customerReceipt || "",
       merchantReceipt: result.data?.merchantReceipt || "",
-      message: result.message || "Transacao aprovada no PayGo"
+      message: result.message || "Transacao aprovada no PayGo",
+      requiresConfirmation: result.data?.cnfReq === "1"
     };
   }
 
@@ -168,8 +179,8 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
     await this.confirmation("confirm", paymentId, paygoTransactionId);
   }
 
-  async undo(paymentId: string, paygoTransactionId: string): Promise<void> {
-    await this.confirmation("undo", paymentId, paygoTransactionId);
+  async undo(paymentId: string, paygoTransactionId: string, options?: { reason?: "dispensingFailure" }): Promise<void> {
+    await this.confirmation("undo", paymentId, paygoTransactionId, options);
   }
 
   async submitInteractionResponse(response: TefInteractionResponse): Promise<void> {
@@ -182,12 +193,13 @@ export class RealPayGoTefAdapter implements PayGoTefAdapter {
     this.host.stdin.write(`${JSON.stringify({ action: "interaction-response", ...response })}\n`, "utf8");
   }
 
-  private async confirmation(action: "confirm" | "undo", paymentId: string, paygoTransactionId: string): Promise<void> {
+  private async confirmation(action: "confirm" | "undo", paymentId: string, paygoTransactionId: string, options?: { reason?: "dispensingFailure" }): Promise<void> {
     const token = this.extractConfirmationToken(paygoTransactionId);
     const result = await this.runBridge<BridgeSaleResponse>(
       {
         action,
-        confirmationJsonBase64: token
+        confirmationJsonBase64: token,
+        undoReason: action === "undo" ? options?.reason || "" : ""
       },
       { paymentId }
     );

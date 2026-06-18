@@ -99,6 +99,11 @@ h2 {
   margin-bottom: 14px;
 }
 
+h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
 .device {
   border: 1px solid #b8c2cc;
   border-radius: 999px;
@@ -263,6 +268,34 @@ button:disabled {
 
 .receipt-tabs + .receipt {
   margin-top: 8px;
+}
+
+.pix-qrcode-panel {
+  border: 1px solid #c6d0da;
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  justify-items: stretch;
+  margin-top: 12px;
+  padding: 14px;
+}
+
+.pix-qrcode-panel.hidden {
+  display: none;
+}
+
+.pix-qrcode-panel img {
+  background: #fff;
+  border: 1px solid #e1e6eb;
+  border-radius: 6px;
+  justify-self: center;
+  max-width: 280px;
+  width: 100%;
+}
+
+.pix-qrcode-panel textarea {
+  font-family: Consolas, "Courier New", monospace;
+  min-height: 78px;
 }
 
 .modal {

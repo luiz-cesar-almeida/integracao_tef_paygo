@@ -12,6 +12,7 @@ param(
   [string] $PaygoMenuChoice = "",
   [string] $CaptureValuesBase64 = "",
   [string] $ConfirmationJsonBase64 = "",
+  [string] $UndoReason = "",
   [string] $CpfCnpj = "",
   [string] $PontoDeCaptura = "",
   [string] $Ambiente = "",
@@ -97,10 +98,16 @@ public static class PayGoBridge
     private const ushort PWINFO_TRNORIGAUTHCODE = 0xFE;
     private const ushort PWINFO_USINGPINPAD = 0x7F01;
     private const ushort PWINFO_PPCOMMPORT = 0x7F02;
+    private const ushort PWINFO_PNDAUTHSYST = 0x7F05;
+    private const ushort PWINFO_PNDVIRTMERCH = 0x7F06;
+    private const ushort PWINFO_PNDREQNUM = 0x7F07;
+    private const ushort PWINFO_PNDAUTLOCREF = 0x7F08;
+    private const ushort PWINFO_PNDAUTEXTREF = 0x7F09;
 
     private const uint PWCNF_CNF_AUTO = 0x00000121;
     private const uint PWCNF_CNF_MANU_AUT = 0x00003221;
     private const uint PWCNF_REV_MANU_AUT = 0x00003231;
+    private const uint PWCNF_REV_DISP_AUT = 0x00023131;
 
     private const byte PWDAT_CARDINF = 3;
     private const byte PWDAT_MENU = 1;
@@ -130,6 +137,7 @@ public static class PayGoBridge
     private static byte _currentOperation = 0;
     private static byte _selectedAdminOperation = 0;
     private static int _interactionSeq = 0;
+    private static bool _qrCodeInteractionShown = false;
     private static Dictionary<string, string> _captureValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
@@ -241,6 +249,7 @@ public static class PayGoBridge
             _captureValues = ParseCaptureValues(captureValuesBase64);
             _currentOperation = PWOPER_SALE;
             _selectedAdminOperation = 0;
+            _qrCodeInteractionShown = false;
             EmitEvent("INFO", "Iniciando venda PayGo TEF");
 
             Load(dllPath);
@@ -293,7 +302,7 @@ public static class PayGoBridge
 
             if (ret == PWRET_FROMHOSTPENDTRN)
             {
-                return Json("pendingConfirmation", false, "Existe transacao pendente de confirmacao no PayGo", ret, ResultsJson(true));
+                return Json("pendingConfirmation", false, "Existe transacao pendente de confirmacao no PayGo", ret, PendingResultsJson());
             }
 
             if (ret != PWRET_OK)
@@ -416,12 +425,15 @@ public static class PayGoBridge
 
     public static string Confirm(string dllPath, string workingDir, string reqNum, string locRef, string extRef, string virtMerch, string authSyst)
     {
-        return Confirmation(dllPath, workingDir, PWCNF_CNF_AUTO, reqNum, locRef, extRef, virtMerch, authSyst);
+        return Confirmation(dllPath, workingDir, PWCNF_CNF_MANU_AUT, reqNum, locRef, extRef, virtMerch, authSyst);
     }
 
-    public static string Undo(string dllPath, string workingDir, string reqNum, string locRef, string extRef, string virtMerch, string authSyst)
+    public static string Undo(string dllPath, string workingDir, string reqNum, string locRef, string extRef, string virtMerch, string authSyst, string undoReason)
     {
-        return Confirmation(dllPath, workingDir, PWCNF_REV_MANU_AUT, reqNum, locRef, extRef, virtMerch, authSyst);
+        uint confirmation = String.Equals(undoReason, "dispensingFailure", StringComparison.OrdinalIgnoreCase)
+            ? PWCNF_REV_DISP_AUT
+            : PWCNF_REV_MANU_AUT;
+        return Confirmation(dllPath, workingDir, confirmation, reqNum, locRef, extRef, virtMerch, authSyst);
     }
 
     private static string Confirmation(string dllPath, string workingDir, uint confirmation, string reqNum, string locRef, string extRef, string virtMerch, string authSyst)
@@ -434,7 +446,7 @@ public static class PayGoBridge
 
             ret = Fn<PW_iConfirmation_>("PW_iConfirmation")(confirmation, reqNum ?? "", locRef ?? "", extRef ?? "", virtMerch ?? "", authSyst ?? "");
             if (ret != PWRET_OK) return Error("PW_iConfirmation", ret);
-            EmitEvent("CONFIRMED", confirmation == PWCNF_CNF_AUTO ? "Confirmacao enviada ao PayGo" : "Desfazimento enviado ao PayGo");
+            EmitEvent("CONFIRMED", confirmation == PWCNF_REV_MANU_AUT ? "Desfazimento enviado ao PayGo" : "Confirmacao enviada ao PayGo");
             return "{\"ok\":true,\"status\":\"confirmed\",\"message\":\"PW_iConfirmation OK\"}";
         }
         catch (Exception ex)
@@ -509,12 +521,24 @@ public static class PayGoBridge
                 }
                 return -2499;
             case PWDAT_DSPCHECKOUT:
-                EmitEvent("INFO", First(data.szPrompt, First(data.szValorInicial, "PayGo solicitou exibicao no checkout")));
+                string checkoutMessage = First(data.szPrompt, First(data.szValorInicial, "PayGo solicitou exibicao no checkout"));
+                EmitEvent("INFO", checkoutMessage);
+                if (IsPixQrCheckout(data, checkoutMessage) && !_qrCodeInteractionShown)
+                {
+                    _qrCodeInteractionShown = true;
+                    string checkoutQrCode = First(Result(PWINFO_AUTHPOSQRCODE), data.szValorInicial);
+                    EmitEvent("QRCODE", String.IsNullOrWhiteSpace(checkoutQrCode) ? checkoutMessage : checkoutQrCode);
+                    ret = Fn<PW_iAddParam_>("PW_iAddParam")(data.wIdentificador, "");
+                    if (ret != PWRET_OK) return ret;
+                    return RequestQrCodeAction(checkoutQrCode) == "__CANCEL__" ? PWRET_CANCEL : PWRET_OK;
+                }
                 return Fn<PW_iAddParam_>("PW_iAddParam")(data.wIdentificador, "");
             case PWDAT_DSPQRCODE:
                 string qrCode = First(Result(PWINFO_AUTHPOSQRCODE), data.szValorInicial);
                 EmitEvent("QRCODE", String.IsNullOrWhiteSpace(qrCode) ? "PayGo solicitou exibicao de QR Code" : qrCode);
-                return Fn<PW_iAddParam_>("PW_iAddParam")(data.wIdentificador, "");
+                ret = Fn<PW_iAddParam_>("PW_iAddParam")(data.wIdentificador, "");
+                if (ret != PWRET_OK) return ret;
+                return RequestQrCodeAction(qrCode) == "__CANCEL__" ? PWRET_CANCEL : PWRET_OK;
             case PWDAT_PPENTRY:
                 EmitEvent("PINPAD", "Aguardando entrada de dados no pinpad");
                 ret = Fn<PW_iPPGetData_>("PW_iPPGetData")(index);
@@ -547,6 +571,12 @@ public static class PayGoBridge
                 }
 
                 ret = PinpadLoop("removeCard");
+                if (ret == PWRET_TIMEOUT && _currentOperation != PWOPER_SALE)
+                {
+                    AbortPinpad();
+                    EmitEvent("INFO", "Timeout apenas na finalizacao do pinpad; encerrando operacao administrativa");
+                    return BRIDGE_ADMIN_OPERATION_FINISHED;
+                }
                 if (ret == PWRET_TIMEOUT && IsAuthorizedMessage(Result(PWINFO_RESULTMSG)))
                 {
                     AbortPinpad();
@@ -733,13 +763,52 @@ public static class PayGoBridge
         return WaitInteractionValue(interactionId);
     }
 
+    private static string RequestQrCodeAction(string qrCode)
+    {
+        string interactionId = NextInteractionId();
+        EmitInteraction(
+            interactionId,
+            "menu",
+            "PIX via QR Code",
+            "QR Code PIX apresentado. Cancele antes da leitura se desejar interromper a operacao.",
+            FormatIdentifier(PWINFO_AUTHPOSQRCODE),
+            "QRCODE",
+            "[{\"label\":\"Aguardar leitura\",\"value\":\"continue\"},{\"label\":\"Cancelar operacao\",\"value\":\"__CANCEL__\"}]",
+            "text",
+            0,
+            0,
+            true,
+            "continue"
+        );
+
+        string value = WaitInteractionValue(interactionId);
+        if (value == "__CANCEL__")
+        {
+            AbortPinpad();
+            EmitEvent("DENIED", "Operador cancelou a operacao PIX antes da leitura do QR Code");
+            return "__CANCEL__";
+        }
+
+        return "continue";
+    }
+
+    private static bool IsPixQrCheckout(PW_GetData data, string checkoutMessage)
+    {
+        string qrCode = Result(PWINFO_AUTHPOSQRCODE);
+        if (!String.IsNullOrWhiteSpace(qrCode)) return true;
+        if (String.Equals(Result(PWINFO_PAYMNTTYPE), "8", StringComparison.OrdinalIgnoreCase)) return true;
+
+        string display = NormalizeDisplay(First(checkoutMessage, data.szValorInicial)).ToUpperInvariant();
+        return display.Contains("QR CODE") || display.Contains("QRCODE");
+    }
+
     private static string InteractionTitle(PW_GetData data, string captureAlias)
     {
         if (data.wIdentificador == PWINFO_TOTAMNT) return "Valor da transacao";
         if (data.wIdentificador == PWINFO_TRNORIGAMNT) return "Valor original da venda";
         if (data.wIdentificador == PWINFO_TRNORIGDATE) return "Data da venda original";
         if (data.wIdentificador == PWINFO_TRNORIGTIME) return "Hora da venda original";
-        if (data.wIdentificador == PWINFO_TRNORIGNSU) return "NSU original";
+        if (data.wIdentificador == PWINFO_TRNORIGNSU) return "Referencia externa/NSU original";
         if (data.wIdentificador == PWINFO_TRNORIGREQNUM) return "Numero da requisicao original";
         if (data.wIdentificador == PWINFO_TRNORIGLOCREF) return "Referencia local original";
         if (data.wIdentificador == PWINFO_TRNORIGAUTH) return "Autorizadora original";
@@ -822,6 +891,18 @@ public static class PayGoBridge
             Result(PWINFO_AUTEXTREF),
             Result(PWINFO_VIRTMERCH),
             Result(PWINFO_AUTHSYST)
+        );
+    }
+
+    private static short ConfirmPendingCurrent(uint confirmation)
+    {
+        return Fn<PW_iConfirmation_>("PW_iConfirmation")(
+            confirmation,
+            Result(PWINFO_PNDREQNUM),
+            Result(PWINFO_PNDAUTLOCREF),
+            Result(PWINFO_PNDAUTEXTREF),
+            Result(PWINFO_PNDVIRTMERCH),
+            Result(PWINFO_PNDAUTHSYST)
         );
     }
 
@@ -1331,6 +1412,7 @@ public static class PayGoBridge
         Field(sb, "acquirer", Result(PWINFO_AUTHSYST), true);
         Field(sb, "customerReceipt", First(Result(PWINFO_RCPTCHSHORT), First(Result(PWINFO_RCPTCHOLDER), Result(PWINFO_RCPTFULL))), true);
         Field(sb, "merchantReceipt", First(Result(PWINFO_RCPTMERCH), Result(PWINFO_RCPTFULL)), true);
+        Field(sb, "cnfReq", includeConfirmation ? Result(PWINFO_CNFREQ) : "", true);
         Field(sb, "reqNum", includeConfirmation ? Result(PWINFO_REQNUM) : "", true);
         Field(sb, "locRef", includeConfirmation ? Result(PWINFO_AUTLOCREF) : "", true);
         Field(sb, "extRef", includeConfirmation ? Result(PWINFO_AUTEXTREF) : "", true);
@@ -1338,6 +1420,60 @@ public static class PayGoBridge
         Field(sb, "authSyst", includeConfirmation ? Result(PWINFO_AUTHSYST) : "", true);
         sb.Append("}");
         return sb.ToString();
+    }
+
+    private static string PendingResultsJson()
+    {
+        var sb = new StringBuilder();
+        sb.Append("{");
+        Field(sb, "authCode", Result(PWINFO_AUTHCODE), false);
+        Field(sb, "brand", Result(PWINFO_CARDNAME), true);
+        Field(sb, "acquirer", First(Result(PWINFO_PNDAUTHSYST), Result(PWINFO_AUTHSYST)), true);
+        Field(sb, "customerReceipt", First(Result(PWINFO_RCPTCHSHORT), First(Result(PWINFO_RCPTCHOLDER), Result(PWINFO_RCPTFULL))), true);
+        Field(sb, "merchantReceipt", First(Result(PWINFO_RCPTMERCH), Result(PWINFO_RCPTFULL)), true);
+        Field(sb, "reqNum", Result(PWINFO_PNDREQNUM), true);
+        Field(sb, "locRef", Result(PWINFO_PNDAUTLOCREF), true);
+        Field(sb, "extRef", Result(PWINFO_PNDAUTEXTREF), true);
+        Field(sb, "virtMerch", Result(PWINFO_PNDVIRTMERCH), true);
+        Field(sb, "authSyst", Result(PWINFO_PNDAUTHSYST), true);
+        Field(sb, "pendingDetails", PendingDetails(), true);
+        sb.Append("}");
+        return sb.ToString();
+    }
+
+    private static string PendingDetails()
+    {
+        var lines = new List<string>();
+        AddLine(lines, "Mensagem", Result(PWINFO_RESULTMSG));
+        AddLine(lines, "Numero requisicao pendente", Result(PWINFO_PNDREQNUM));
+        AddLine(lines, "Referencia local pendente", Result(PWINFO_PNDAUTLOCREF));
+        AddLine(lines, "Referencia externa pendente", Result(PWINFO_PNDAUTEXTREF));
+        AddLine(lines, "Estabelecimento virtual pendente", Result(PWINFO_PNDVIRTMERCH));
+        AddLine(lines, "Autorizadora pendente", Result(PWINFO_PNDAUTHSYST));
+        AddLine(lines, "Codigo de autorizacao", Result(PWINFO_AUTHCODE));
+        AddLine(lines, "Bandeira", Result(PWINFO_CARDNAME));
+        AddLine(lines, "Comprovante completo", Result(PWINFO_RCPTFULL));
+        AddLine(lines, "Via estabelecimento", Result(PWINFO_RCPTMERCH));
+        AddLine(lines, "Via cliente", First(Result(PWINFO_RCPTCHSHORT), Result(PWINFO_RCPTCHOLDER)));
+
+        if (lines.Count == 0)
+        {
+            lines.Add("PayGo informou pendencia, mas nao retornou detalhes adicionais.");
+        }
+
+        return String.Join("\n\n", lines.ToArray());
+    }
+
+    private static string FormatAmount(string value)
+    {
+        if (String.IsNullOrWhiteSpace(value)) return "";
+        string digits = Digits(value);
+        if (String.IsNullOrWhiteSpace(digits)) return value;
+
+        long cents;
+        if (!Int64.TryParse(digits, out cents)) return value;
+
+        return (cents / 100.0).ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
     }
 
     private static string First(string a, string b)
@@ -1491,7 +1627,7 @@ function Invoke-PayGoCommand {
         return [PayGoBridge]::Confirm($DllPath, $WorkingDir, $confirmation.reqNum, $confirmation.locRef, $confirmation.extRef, $confirmation.virtMerch, $confirmation.authSyst)
       }
 
-      return [PayGoBridge]::Undo($DllPath, $WorkingDir, $confirmation.reqNum, $confirmation.locRef, $confirmation.extRef, $confirmation.virtMerch, $confirmation.authSyst)
+      return [PayGoBridge]::Undo($DllPath, $WorkingDir, $confirmation.reqNum, $confirmation.locRef, $confirmation.extRef, $confirmation.virtMerch, $confirmation.authSyst, [string]$Command.undoReason)
     }
 
     throw "Action invalida no host PayGo: $cmdAction"
@@ -1583,6 +1719,6 @@ if ($Action -eq "confirm") {
 }
 
 if ($Action -eq "undo") {
-  [PayGoBridge]::Undo($DllPath, $WorkingDir, $json.reqNum, $json.locRef, $json.extRef, $json.virtMerch, $json.authSyst)
+  [PayGoBridge]::Undo($DllPath, $WorkingDir, $json.reqNum, $json.locRef, $json.extRef, $json.virtMerch, $json.authSyst, $UndoReason)
   exit
 }

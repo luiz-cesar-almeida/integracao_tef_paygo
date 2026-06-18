@@ -51,6 +51,18 @@
           <button id="confirm-pending" type="button">Confirmar pendencia</button>
           <button id="undo-pending" class="secondary" type="button">Desfazer pendencia</button>
         </div>
+        <div id="pix-qrcode-panel" class="pix-qrcode-panel hidden">
+          <div>
+            <p class="eyebrow">PIX</p>
+            <h3>QR Code</h3>
+          </div>
+          <img id="pix-qrcode-image" alt="QR Code PIX" />
+          <textarea id="pix-qrcode-payload" readonly></textarea>
+          <div class="pending-actions">
+            <button id="pix-qrcode-continue" type="button">Aguardar leitura</button>
+            <button id="pix-qrcode-cancel" class="secondary" type="button">Cancelar operacao</button>
+          </div>
+        </div>
         <div class="receipt-tabs" role="tablist" aria-label="Comprovantes">
           <button id="customer-receipt-tab" class="receipt-tab active" type="button" role="tab" aria-selected="true" aria-controls="customer-receipt">
             Cliente
@@ -80,6 +92,22 @@
         <menu class="modal-actions">
           <button id="interaction-cancel" class="secondary" type="button">Cancelar</button>
           <button id="interaction-submit" type="submit">Continuar</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="sale-confirmation-modal" class="modal">
+      <form id="sale-confirmation-form" class="modal-content" method="dialog">
+        <div>
+          <p class="eyebrow">PayGo solicitou</p>
+          <h2>Confirmar venda</h2>
+        </div>
+        <p id="sale-confirmation-prompt" class="modal-prompt">
+          Venda aprovada no PayGo. Confirme para efetivar ou desfaça a transacao.
+        </p>
+        <menu class="modal-actions">
+          <button id="sale-undo" class="secondary" type="button">Desfazer venda</button>
+          <button id="sale-confirm" type="button">Confirmar venda</button>
         </menu>
       </form>
     </dialog>

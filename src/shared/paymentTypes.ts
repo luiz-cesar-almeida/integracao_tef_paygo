@@ -65,6 +65,9 @@ export interface PaymentRecord {
   authorizationCode?: string;
   brand?: string;
   acquirer?: string;
+  paygoRequestNumber?: string;
+  paygoLocalReference?: string;
+  paygoExternalReference?: string;
   paygoTransactionId?: string;
   customerReceipt?: string;
   merchantReceipt?: string;
@@ -80,10 +83,14 @@ export interface TefApprovedResult {
   authorizationCode: string;
   brand: string;
   acquirer: string;
+  paygoRequestNumber?: string;
+  paygoLocalReference?: string;
+  paygoExternalReference?: string;
   paygoTransactionId: string;
   customerReceipt: string;
   merchantReceipt: string;
   message: string;
+  requiresConfirmation?: boolean;
 }
 
 export interface TefPendingConfirmationResult {
@@ -94,6 +101,9 @@ export interface TefPendingConfirmationResult {
   authorizationCode: string;
   brand: string;
   acquirer: string;
+  paygoRequestNumber?: string;
+  paygoLocalReference?: string;
+  paygoExternalReference?: string;
   paygoTransactionId: string;
   customerReceipt: string;
   merchantReceipt: string;
@@ -105,6 +115,8 @@ export interface TefDeniedResult {
   pendingConfirmation?: false;
   status: Extract<PaymentStatus, "NEGADA" | "CANCELADA" | "ERRO_COMUNICACAO" | "TIMEOUT">;
   message: string;
+  customerReceipt?: string;
+  merchantReceipt?: string;
 }
 
 export type TefSaleResult = TefApprovedResult | TefPendingConfirmationResult | TefDeniedResult;

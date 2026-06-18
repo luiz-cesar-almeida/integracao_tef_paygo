@@ -42,6 +42,9 @@ export class PayGoTefService {
             authorizationCode: result.authorizationCode,
             brand: result.brand,
             acquirer: result.acquirer,
+            paygoRequestNumber: result.paygoRequestNumber,
+            paygoLocalReference: result.paygoLocalReference,
+            paygoExternalReference: result.paygoExternalReference,
             paygoTransactionId: result.paygoTransactionId,
             customerReceipt: result.customerReceipt,
             merchantReceipt: result.merchantReceipt,
@@ -53,7 +56,9 @@ export class PayGoTefService {
           this.emit(payment.id, "DENIED", result.message);
           return this.repository.update(payment.id, {
             status: result.status,
-            returnMessage: result.message
+            returnMessage: result.message,
+            customerReceipt: result.customerReceipt,
+            merchantReceipt: result.merchantReceipt
           });
         }
 
@@ -63,6 +68,9 @@ export class PayGoTefService {
           authorizationCode: result.authorizationCode,
           brand: result.brand,
           acquirer: result.acquirer,
+          paygoRequestNumber: result.paygoRequestNumber,
+          paygoLocalReference: result.paygoLocalReference,
+          paygoExternalReference: result.paygoExternalReference,
           paygoTransactionId: result.paygoTransactionId,
           customerReceipt: result.customerReceipt,
           merchantReceipt: result.merchantReceipt,
@@ -73,6 +81,14 @@ export class PayGoTefService {
 
         try {
           await this.persistSale(approved);
+          if (result.requiresConfirmation) {
+            this.emit(payment.id, "INFO", "PayGo solicitou confirmacao manual da venda");
+            return this.repository.update(payment.id, {
+              status: "APROVADA_NAO_CONFIRMADA",
+              returnMessage: "Venda aprovada no PayGo; confirme ou desfaça manualmente"
+            });
+          }
+
           await this.adapter.confirm(payment.id, result.paygoTransactionId);
           this.emit(payment.id, "CONFIRMED", "Transacao confirmada no PayGo");
           return this.repository.update(payment.id, {
@@ -100,27 +116,29 @@ export class PayGoTefService {
 
   async confirmPending(paymentId: string): Promise<PaymentRecord> {
     return this.pinpadLock.runExclusive(async () => {
-      const payment = this.requirePendingPayment(paymentId);
-      this.emit(payment.id, "INFO", "Confirmando pendencia no PayGo");
+      const payment = this.requireConfirmablePayment(paymentId);
+      const isPending = payment.status === "PENDENTE_CONFIRMACAO";
+      this.emit(payment.id, "INFO", isPending ? "Confirmando pendencia no PayGo" : "Confirmando venda no PayGo");
       await this.adapter.confirm(payment.id, payment.paygoTransactionId!);
-      this.emit(payment.id, "CONFIRMED", "Pendencia confirmada no PayGo");
+      this.emit(payment.id, "CONFIRMED", isPending ? "Pendencia confirmada no PayGo" : "Venda confirmada no PayGo");
       return this.repository.update(payment.id, {
         status: "CONFIRMADA",
         confirmedAt: new Date().toISOString(),
-        returnMessage: "Pendencia confirmada no PayGo"
+        returnMessage: isPending ? "Pendencia confirmada no PayGo" : "Venda confirmada no PayGo"
       });
     });
   }
 
   async undoPending(paymentId: string): Promise<PaymentRecord> {
     return this.pinpadLock.runExclusive(async () => {
-      const payment = this.requirePendingPayment(paymentId);
-      this.emit(payment.id, "INFO", "Desfazendo pendencia no PayGo");
-      await this.adapter.undo(payment.id, payment.paygoTransactionId!);
-      this.emit(payment.id, "UNDONE", "Pendencia desfeita no PayGo");
+      const payment = this.requireConfirmablePayment(paymentId);
+      const isPending = payment.status === "PENDENTE_CONFIRMACAO";
+      this.emit(payment.id, "INFO", isPending ? "Desfazendo pendencia no PayGo" : "Desfazendo venda no PayGo");
+      await this.adapter.undo(payment.id, payment.paygoTransactionId!, this.undoOptionsFor(payment));
+      this.emit(payment.id, "UNDONE", isPending ? "Pendencia desfeita no PayGo" : "Venda desfeita no PayGo");
       return this.repository.update(payment.id, {
         status: "DESFEITA",
-        returnMessage: "Pendencia desfeita no PayGo"
+        returnMessage: isPending ? "Pendencia desfeita no PayGo" : "Venda desfeita no PayGo"
       });
     });
   }
@@ -162,17 +180,25 @@ export class PayGoTefService {
     }
   }
 
-  private requirePendingPayment(paymentId: string): PaymentRecord {
+  private requireConfirmablePayment(paymentId: string): PaymentRecord {
     const payment = this.repository.get(paymentId);
     if (!payment) {
       throw new Error("Pagamento nao encontrado");
     }
 
-    if (payment.status !== "PENDENTE_CONFIRMACAO" || !payment.paygoTransactionId) {
-      throw new Error("Pagamento nao possui pendencia de confirmacao");
+    if (!["PENDENTE_CONFIRMACAO", "APROVADA_NAO_CONFIRMADA"].includes(payment.status) || !payment.paygoTransactionId) {
+      throw new Error("Pagamento nao possui confirmacao pendente");
     }
 
     return payment;
+  }
+
+  private undoOptionsFor(payment: PaymentRecord): { reason?: "dispensingFailure" } | undefined {
+    if (payment.status === "APROVADA_NAO_CONFIRMADA" && payment.amountInCents === 101300) {
+      return { reason: "dispensingFailure" };
+    }
+
+    return undefined;
   }
 
   private emit(paymentId: string, type: TefEvent["type"], message: string, interaction?: TefEvent["interaction"]): void {

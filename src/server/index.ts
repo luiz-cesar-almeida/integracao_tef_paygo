@@ -7,6 +7,7 @@ import { PaymentRepository } from "./repositories/PaymentRepository.js";
 import { PayGoTefService } from "./services/PayGoTefService.js";
 import { PayGoSetupRequest, StartPaymentRequest, TefEvent, TefInteractionResponse } from "../shared/paymentTypes.js";
 import { RealPayGoTefAdapter } from "./adapters/RealPayGoTefAdapter.js";
+import { toString as qrToString } from "qrcode";
 
 const port = Number(process.env.PORT || 5177);
 const publicDir = fileURLToPath(new URL("../client", import.meta.url));
@@ -56,6 +57,26 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/payments") {
       return sendJson(res, 200, repository.list());
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/qrcode") {
+      const data = url.searchParams.get("data") || "";
+      if (!data.trim()) {
+        return sendJson(res, 400, { error: "Informe o payload do QR Code" });
+      }
+
+      const svg = await qrToString(data, {
+        type: "svg",
+        margin: 2,
+        width: 280,
+        errorCorrectionLevel: "M"
+      });
+      res.writeHead(200, {
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "Cache-Control": "no-store"
+      });
+      res.end(svg);
+      return;
     }
 
     if (req.method === "GET" && url.pathname.startsWith("/api/payments/")) {

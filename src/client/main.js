@@ -12,6 +12,16 @@ const eventsList = document.querySelector("#events");
 const pendingActions = document.querySelector("#pending-actions");
 const confirmPending = document.querySelector("#confirm-pending");
 const undoPending = document.querySelector("#undo-pending");
+const pixQrPanel = document.querySelector("#pix-qrcode-panel");
+const pixQrImage = document.querySelector("#pix-qrcode-image");
+const pixQrPayload = document.querySelector("#pix-qrcode-payload");
+const pixQrContinue = document.querySelector("#pix-qrcode-continue");
+const pixQrCancel = document.querySelector("#pix-qrcode-cancel");
+const saleConfirmationModal = document.querySelector("#sale-confirmation-modal");
+const saleConfirmationForm = document.querySelector("#sale-confirmation-form");
+const saleConfirmationPrompt = document.querySelector("#sale-confirmation-prompt");
+const saleConfirm = document.querySelector("#sale-confirm");
+const saleUndo = document.querySelector("#sale-undo");
 const interactionModal = document.querySelector("#interaction-modal");
 const interactionForm = document.querySelector("#interaction-form");
 const interactionTitle = document.querySelector("#interaction-title");
@@ -43,6 +53,7 @@ if (form) {
     event.preventDefault();
     submit.disabled = true;
     clearReceipts();
+    hidePixQrCode();
     setStatus("processing", "Enviando para o PayGo TEF...");
 
     const payload = {
@@ -100,6 +111,47 @@ if (undoPending) {
   });
 }
 
+if (pixQrContinue) {
+  pixQrContinue.addEventListener("click", async () => {
+    if (activeInteraction?.alias !== "QRCODE") return;
+    await submitInteractionValue("continue");
+  });
+}
+
+if (pixQrCancel) {
+  pixQrCancel.addEventListener("click", async () => {
+    if (activeInteraction?.alias !== "QRCODE") return;
+    await submitInteractionValue("__CANCEL__");
+    hidePixQrCode();
+  });
+}
+
+if (saleConfirm) {
+  saleConfirm.addEventListener("click", async () => {
+    if (!currentPayment) return;
+    await resolvePending("confirm", "Confirmando venda no PayGo...");
+  });
+}
+
+if (saleUndo) {
+  saleUndo.addEventListener("click", async () => {
+    if (!currentPayment) return;
+    await resolvePending("undo", "Desfazendo venda no PayGo...");
+  });
+}
+
+if (saleConfirmationForm) {
+  saleConfirmationForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+  });
+}
+
+if (saleConfirmationModal) {
+  saleConfirmationModal.addEventListener("cancel", (event) => {
+    event.preventDefault();
+  });
+}
+
 if (interactionForm) {
   interactionForm.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -154,22 +206,33 @@ function renderPayment(payment) {
   const approved = payment.status === "CONFIRMADA";
   const undone = payment.status === "DESFEITA";
   const pending = payment.status === "PENDENTE_CONFIRMACAO";
+  const awaitingSaleConfirmation = payment.status === "APROVADA_NAO_CONFIRMADA";
   const failed = ["NEGADA", "CANCELADA", "ERRO_COMUNICACAO", "TIMEOUT"].includes(payment.status);
 
   if (approved) {
     setStatus("success", `Confirmada - NSU ${payment.nsu} - Aut. ${payment.authorizationCode}`);
+    hidePixQrCode();
   } else if (undone) {
-    setStatus("error", "Aprovada no TEF, mas desfeita por falha ao salvar a venda");
+    setStatus("error", payment.returnMessage || "Transacao desfeita no PayGo");
+    hidePixQrCode();
   } else if (pending) {
-    setStatus("processing", `Pendente de confirmacao - NSU ${payment.nsu || "-"} - Aut. ${payment.authorizationCode || "-"}`);
+    setStatus("processing", `Pendencia PayGo - NSU ${payment.nsu || "-"} - Aut. ${payment.authorizationCode || "-"}; confirme ou desfaça a pendencia retornada`);
+  } else if (awaitingSaleConfirmation) {
+    setStatus("processing", `Venda aprovada - NSU ${payment.nsu || "-"} - Aut. ${payment.authorizationCode || "-"}; confirme ou desfaca a venda`);
   } else if (failed) {
     setStatus("error", `${payment.status}: ${payment.returnMessage || "Transacao nao aprovada"}`);
+    hidePixQrCode();
   } else {
     setStatus("processing", payment.status);
   }
 
   pendingActions?.classList.toggle("hidden", !pending);
-  setReceipts(payment.customerReceipt || "", payment.merchantReceipt || "");
+  if (awaitingSaleConfirmation) {
+    showSaleConfirmationModal(payment);
+  } else {
+    closeSaleConfirmationModal();
+  }
+  setReceipts(approved ? payment.customerReceipt || "" : "", approved ? payment.merchantReceipt || "" : "");
 }
 
 function setStatus(kind, text) {
@@ -269,7 +332,7 @@ function showReceiptTab(target) {
 }
 
 async function resolvePending(action, waitingMessage) {
-  const buttons = pendingActions.querySelectorAll("button");
+  const buttons = document.querySelectorAll("#pending-actions button, #sale-confirmation-modal button");
   buttons.forEach((button) => (button.disabled = true));
   setStatus("processing", waitingMessage);
 
@@ -295,7 +358,7 @@ async function loadPendingPayment() {
   try {
     const response = await fetch("/api/payments");
     const payments = await response.json();
-    const pending = payments.find((payment) => payment.status === "PENDENTE_CONFIRMACAO");
+    const pending = payments.find((payment) => ["PENDENTE_CONFIRMACAO", "APROVADA_NAO_CONFIRMADA"].includes(payment.status));
     if (pending) {
       renderPayment(pending);
     }
@@ -319,13 +382,13 @@ async function loadTransactions() {
 
     renderTransactions(payments);
   } catch (error) {
-    transactionsBody.innerHTML = `<tr><td colspan="7">${escapeHtml(error.message)}</td></tr>`;
+    transactionsBody.innerHTML = `<tr><td colspan="8">${escapeHtml(error.message)}</td></tr>`;
   }
 }
 
 function renderTransactions(payments) {
   if (payments.length === 0) {
-    transactionsBody.innerHTML = `<tr><td colspan="7">Nenhuma transacao registrada nesta sessao.</td></tr>`;
+    transactionsBody.innerHTML = `<tr><td colspan="8">Nenhuma transacao registrada nesta sessao.</td></tr>`;
     return;
   }
 
@@ -339,12 +402,23 @@ function renderTransactions(payments) {
         <td>${formatCurrency(payment.amountInCents)}</td>
         <td><span class="status-pill ${statusClass(payment.status)}">${escapeHtml(payment.status)}</span></td>
         <td>${escapeHtml(payment.nsu || "-")}</td>
+        <td>${renderPayGoReferences(payment)}</td>
         <td>${escapeHtml(payment.authorizationCode || "-")}</td>
         <td>${escapeHtml(payment.brand || payment.method || "-")}</td>
         <td>${formatDateTime(payment.updatedAt)}</td>
       </tr>
     `)
     .join("");
+}
+
+function renderPayGoReferences(payment) {
+  return [
+    payment.paygoRequestNumber ? `Req: ${escapeHtml(payment.paygoRequestNumber)}` : "",
+    payment.paygoLocalReference ? `Local: ${escapeHtml(payment.paygoLocalReference)}` : "",
+    payment.paygoExternalReference ? `Provedor: ${escapeHtml(payment.paygoExternalReference)}` : ""
+  ]
+    .filter(Boolean)
+    .join("<br>") || "-";
 }
 
 function formatCurrency(amountInCents) {
@@ -361,8 +435,28 @@ function formatDateTime(value) {
 
 function statusClass(status) {
   if (status === "CONFIRMADA") return "ok";
-  if (status === "PENDENTE_CONFIRMACAO" || status === "ENVIADA_AO_TEF" || status === "AGUARDANDO_PINPAD") return "warn";
+  if (status === "PENDENTE_CONFIRMACAO" || status === "APROVADA_NAO_CONFIRMADA" || status === "ENVIADA_AO_TEF" || status === "AGUARDANDO_PINPAD") return "warn";
   return "bad";
+}
+
+function showSaleConfirmationModal(payment) {
+  if (!saleConfirmationModal) {
+    return;
+  }
+
+  if (saleConfirmationPrompt) {
+    saleConfirmationPrompt.textContent = `Venda aprovada no PayGo. NSU ${payment.nsu || "-"} - Aut. ${payment.authorizationCode || "-"}. Confirme para efetivar ou desfaca a transacao.`;
+  }
+
+  if (!saleConfirmationModal.open) {
+    saleConfirmationModal.showModal();
+  }
+}
+
+function closeSaleConfirmationModal() {
+  if (saleConfirmationModal?.open) {
+    saleConfirmationModal.close();
+  }
 }
 
 async function loadEvents() {
@@ -397,6 +491,9 @@ function connectEventStream() {
     if (event.interaction) {
       showInteractionModal(event.interaction);
     }
+    if (event.type === "QRCODE") {
+      showPixQrCode(event.message);
+    }
     prependEvent(event);
   };
 }
@@ -407,11 +504,20 @@ function showInteractionModal(interaction) {
   }
 
   activeInteraction = normalizeInteraction(interaction);
+  updatePixQrActions();
+  if (activeInteraction.alias === "QRCODE") {
+    if (interactionModal.open) {
+      interactionModal.close();
+    }
+    return;
+  }
+
   interactionSubmit.disabled = false;
   interactionCancel.disabled = false;
   interactionTitle.textContent = activeInteraction.title || "Parametro da operacao";
   interactionPrompt.textContent = activeInteraction.prompt || "";
   interactionField.innerHTML = renderInteractionField(activeInteraction);
+  prepareInteractionInput(activeInteraction);
 
   if (!interactionModal.open) {
     interactionModal.showModal();
@@ -441,8 +547,11 @@ async function submitInteractionValue(value) {
     }
 
     if (activeInteraction?.id === submittedInteractionId) {
-      interactionModal.close();
+      if (interactionModal.open) {
+        interactionModal.close();
+      }
       activeInteraction = null;
+      updatePixQrActions();
     }
     if (value === "__CANCEL__") {
       setStatus("processing", "Cancelando operacao PayGo...");
@@ -489,11 +598,21 @@ function normalizeInteraction(interaction) {
     };
   }
 
+  if (interaction.kind === "input" && interaction.identifier === "0x58") {
+    return {
+      ...interaction,
+      title: "Referencia externa/NSU original",
+      prompt: `${interaction.prompt || "Informe a referencia original da venda."} Para cancelamento REDE, use a Ref. provedor da venda original exibida na tela de Transacoes. Para DEMO, mantenha o preenchimento que ja funciona.`
+    };
+  }
+
   if (interaction.kind === "input" && ["0x25", "0x60"].includes(interaction.identifier)) {
     return {
       ...interaction,
-      inputType: "number",
-      step: "0.01"
+      inputType: "text",
+      inputMode: "decimal",
+      placeholder: "0,00",
+      currency: true
     };
   }
 
@@ -577,15 +696,73 @@ function renderInteractionField(interaction) {
   }
 
   const type = interaction.inputType || "text";
-  const step = interaction.step ? ` step="${escapeHtml(interaction.step)}"` : "";
+  const inputMode = interaction.inputMode ? ` inputmode="${escapeHtml(interaction.inputMode)}"` : "";
+  const placeholder = interaction.placeholder ? ` placeholder="${escapeHtml(interaction.placeholder)}"` : "";
   const minLength = interaction.minLength ? ` minlength="${interaction.minLength}"` : "";
   const maxLength = interaction.maxLength ? ` maxlength="${interaction.maxLength}"` : "";
   const required = interaction.required ? " required" : "";
   const value = interaction.initialValue ? ` value="${escapeHtml(interaction.initialValue)}"` : "";
   return `<label>
     Valor
-    <input name="interaction-value" type="${escapeHtml(type)}"${step}${minLength}${maxLength}${required}${value} />
+    <input name="interaction-value" type="${escapeHtml(type)}"${inputMode}${placeholder}${minLength}${maxLength}${required}${value} autocomplete="off" />
   </label>`;
+}
+
+function showPixQrCode(payload) {
+  if (!pixQrPanel || !pixQrImage || !pixQrPayload) {
+    return;
+  }
+
+  const text = String(payload || "").trim();
+  pixQrPayload.value = text;
+  pixQrImage.src = `/api/qrcode?data=${encodeURIComponent(text)}`;
+  pixQrPanel.classList.remove("hidden");
+  updatePixQrActions();
+}
+
+function hidePixQrCode() {
+  pixQrPanel?.classList.add("hidden");
+  if (pixQrImage) {
+    pixQrImage.removeAttribute("src");
+  }
+  if (pixQrPayload) {
+    pixQrPayload.value = "";
+  }
+}
+
+function updatePixQrActions() {
+  const enabled = activeInteraction?.alias === "QRCODE";
+  if (pixQrContinue) {
+    pixQrContinue.disabled = !enabled;
+  }
+  if (pixQrCancel) {
+    pixQrCancel.disabled = !enabled;
+  }
+}
+
+function prepareInteractionInput(interaction) {
+  const input = interactionField?.querySelector("input[name='interaction-value']");
+  if (!input || !interaction.currency) {
+    return;
+  }
+
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/[^\d.,]/g, "");
+  });
+
+  input.addEventListener("blur", () => {
+    input.value = formatCurrencyInput(input.value);
+  });
+}
+
+function formatCurrencyInput(value) {
+  const cents = normalizeCurrencyToCents(value);
+  if (!cents) return "";
+
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(Number(cents) / 100);
 }
 
 function isCommunicationOption(option) {

@@ -11,8 +11,8 @@
   },
   "dependencies": {
     "@types/node": "^20.14.10",
+    "qrcode": "^1.5.4",
     "tsx": "^4.16.2",
     "typescript": "^5.5.3"
-  },
-  "devDependencies": {}
+  }
 }
